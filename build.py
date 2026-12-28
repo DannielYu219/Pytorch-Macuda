@@ -9,6 +9,7 @@ import tempfile
 ROOT = Path(__file__).resolve().parent
 BUILD = ROOT / ".build"
 MACUDA = BUILD / "macuda"
+SMI_MEMORY_STATE = BUILD / "smi-memory"
 MACUDA_URL = "https://github.com/Davinchy/macuda.git"
 MACUDA_COMMIT = "e797e313654ad1c7dd86d60667751ab3872c3a12"
 CUDA_REDIST = "https://developer.download.nvidia.com/compute/cuda/redist/"
@@ -75,9 +76,9 @@ def compile_bridge(macuda):
     subprocess.run(["xcrun", "clang", *common, "-I", shim / "include",
                     ROOT / "remote-driver" / "server.c", driver / "build" / "libtinynv.a",
                     "-lc++", "-o", BUILD / "macuda-driverd"], check=True)
-    subprocess.run(["xcrun", "clang", *common, "-I", shim / "include", "-I", driver / "src",
-                    driver / "tools" / "tinynv_smi.c", driver / "build" / "libtinynv.a",
-                    "-lc++", "-o", BUILD / "tinynv-smi"], check=True)
+    subprocess.run(["xcrun", "clang", *common, "-I", shim / "include",
+                    ROOT / "smi_probe.c", driver / "build" / "libtinynv.a",
+                    "-lc++", "-o", BUILD / "macuda-smi-probe"], check=True)
     guest_compiler = ["zig", "cc", "-target", "aarch64-linux-gnu", *common,
                       "-fPIC", "-shared", "-I", include]
     subprocess.run([*guest_compiler, "-Wl,-soname,libcuda.so.1", ROOT / "remote-driver" / "libcuda.c",

@@ -11,6 +11,7 @@
 #include <string.h>
 #include <sys/socket.h>
 #include <sys/un.h>
+#include <time.h>
 #include <unistd.h>
 
 #if __BYTE_ORDER__ != __ORDER_LITTLE_ENDIAN__
@@ -38,7 +39,25 @@ typedef struct {
   stream_t *streams;
   event_t *events;
   uint64_t next_id;
+  uint64_t client_bytes;
 } session_t;
+
+static void publish_memory(const session_t *session, const char *path, const char *temporary, int force) {
+  static time_t last;
+  if (!path) return;
+  time_t now = time(NULL);
+  if (!force && now == last) return;
+  last = now;
+
+  uint64_t free_bytes, total_bytes;
+  if (tinynv_mem_info(session->device, &free_bytes, &total_bytes) != TINYNV_OK) return;
+  FILE *file = fopen(temporary, "w");
+  if (!file) return;
+  int written = fprintf(file, "pid %d\nvram_used_bytes %llu\nvram_total_bytes %llu\nclient_vram_bytes %llu\n",
+                        getpid(), (unsigned long long)(total_bytes - free_bytes),
+                        (unsigned long long)total_bytes, (unsigned long long)session->client_bytes);
+  if (fclose(file) || written < 0 || rename(temporary, path)) unlink(temporary);
+}
 
 static int read_full(int fd, void *buffer, size_t bytes) {
   size_t done = 0;
@@ -215,6 +234,7 @@ static int dispatch(session_t *session, const macuda_wire_request_t *request, co
         status = MACUDA_WIRE_OUT_OF_MEMORY;
         break;
       }
+      session->client_bytes += item->bytes;
       memcpy(*output, &reply, sizeof(reply)); *output_bytes = sizeof(reply); status = MACUDA_WIRE_OK;
       break;
     }
@@ -226,7 +246,9 @@ static int dispatch(session_t *session, const macuda_wire_request_t *request, co
       if (!*link) break;
       tinynv_status_t result = tinynv_free(session->device, arg.device_ptr);
       if (result != TINYNV_OK) { status = wire_status(result); break; }
-      allocation_t *item = *link; *link = item->next; free(item); status = MACUDA_WIRE_OK;
+      allocation_t *item = *link;
+      session->client_bytes -= item->bytes;
+      *link = item->next; free(item); status = MACUDA_WIRE_OK;
       break;
     }
     case MACUDA_WIRE_MODULE_LOAD: {
@@ -517,6 +539,11 @@ int main(int argc, char **argv) {
   int client = accept(listener, NULL, NULL);
   close(listener);
   if (client < 0) { perror("accept"); unlink(argv[1]); release_session(&session); return 1; }
+  const char *memory_path = getenv("MACUDA_SMI_MEMORY_FILE");
+  char temporary[PATH_MAX];
+  if (memory_path && (!*memory_path ||
+      snprintf(temporary, sizeof(temporary), "%s.%d.tmp", memory_path, getpid()) >= (int)sizeof(temporary)))
+    memory_path = NULL;
   int greeted = 0;
   for (;;) {
     macuda_wire_request_t request;
@@ -531,10 +558,16 @@ int main(int argc, char **argv) {
     size_t output_bytes = 0;
     int status = dispatch(&session, &request, input, &output, &output_bytes);
     free(input);
+    if (request.opcode == MACUDA_WIRE_HELLO && status == MACUDA_WIRE_OK) greeted = 1;
+    if (greeted) {
+      int memory_changed = status == MACUDA_WIRE_OK && (request.opcode == MACUDA_WIRE_HELLO ||
+          request.opcode == MACUDA_WIRE_MEM_ALLOC || request.opcode == MACUDA_WIRE_MEM_FREE);
+      publish_memory(&session, memory_path, temporary, memory_changed);
+    }
     if (send_response(client, &request, status, output, output_bytes)) { free(output); break; }
     free(output);
-    if (request.opcode == MACUDA_WIRE_HELLO && status == MACUDA_WIRE_OK) greeted = 1;
   }
+  if (memory_path) unlink(memory_path);
   close(client);
   unlink(argv[1]);
   release_session(&session);

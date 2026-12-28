@@ -70,7 +70,11 @@ python3 run.py smi
 python3 run.py smi --watch -n 1
 ```
 
-空闲时由 macuda 直接读取 TinyGPU。推理进程已持有显卡时，命令只读取最近发布的传感器快照，不会连接占用 TinyGPU 单客户端的通道。
+本机已安装 `nvidia-smi` 时，可以直接使用 `nvidia-smi` 或 `nvidia-smi --watch -n 1`。`Memory-Usage` 显示 macuda 分配器已用和可管理的显存（MiB），`Memory-IO%` 显示显存访问忙碌率。
+
+`Processes` 显示持有显卡的 macOS 进程名和 PID。通过本项目运行的容器会对应到宿主机上的 `macuda-driverd`，该行的 `GPU Memory` 显示这条 CUDA 会话尚未释放的显存分配量。只有温度等传感器快照的外部进程，其显存用量显示为 `N/A`。这里按进程或会话展示，GPU 内部线程数没有遥测数据。
+
+单次查询在显卡空闲且预检通过时可以直读。`--watch` 只读取驱动发布的快照，可以在推理期间运行，不占用 TinyGPU 的设备连接。
 
 ## 工作原理和兼容范围
 

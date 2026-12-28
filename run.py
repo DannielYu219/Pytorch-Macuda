@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 import time
 
-from build import BUILD, MACUDA, ROOT, bootstrap, compile_bridge
+from build import BUILD, MACUDA, ROOT, SMI_MEMORY_STATE, bootstrap, compile_bridge
 
 IMAGE = "docker.io/library/python@sha256:df5f432ededef71dda688441d1e57f631b2427541ac6cce5cf65da41745d3f76"
 VOLUME = "torch-macuda-cu130"
@@ -42,8 +42,10 @@ def run_guest(command, *, tinygpu_socket=None, with_torch=True):
         host_env = os.environ.copy()
         host_env.pop("TINYNV_PCI", None)
         host_env.pop("TINYNV_SOCKET", None)
+        host_env.pop("MACUDA_SMI_MEMORY_FILE", None)
         if tinygpu_socket is not None:
             host_env["TINYNV_SOCKET"] = str(tinygpu_socket)
+            host_env["MACUDA_SMI_MEMORY_FILE"] = str(SMI_MEMORY_STATE)
             host_env.setdefault("TINYNV_CHAIN_DEPTH", "64")
             host_env.setdefault("TINYNV_ARENA_DMA", "0")
             host_env.setdefault("TINYNV_INLINE_UPLOAD", "0")
@@ -83,6 +85,7 @@ def run_hardware(macuda, command, *, with_torch=True):
         raise RuntimeError(f"TinyGPU is missing at {TINYGPU}")
     with (Path(tempfile.gettempdir()) / "nv_usb4.lock").open("a") as lock:
         fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        SMI_MEMORY_STATE.unlink(missing_ok=True)
         with tempfile.TemporaryDirectory(prefix="torch-tinygpu-", dir="/tmp") as directory:
             # Use a per-run observation while preserving the original macuda checkout's device records.
             preflight_env = dict(os.environ, DART_STALE=str(Path(directory) / "dart-stale"),
@@ -96,7 +99,10 @@ def run_hardware(macuda, command, *, with_torch=True):
                 wait_for_socket(tinygpu, socket, 10)
                 return run_guest(command, tinygpu_socket=socket, with_torch=with_torch)
             finally:
-                stop(tinygpu)
+                try:
+                    stop(tinygpu)
+                finally:
+                    SMI_MEMORY_STATE.unlink(missing_ok=True)
 
 
 def install(wheelhouse):
