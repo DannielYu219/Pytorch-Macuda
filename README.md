@@ -29,6 +29,7 @@ python3 run.py offline
 ```sh
 python3 run.py gpu-driver
 python3 run.py gpu
+python3 run.py gpu -- python /work/model_probe.py
 ```
 
 2026 年 12 月 28 日实卡通过的项目
@@ -40,10 +41,41 @@ python3 run.py gpu
 
 自己的 Python 脚本可放在仓库目录下，以 `python3 run.py gpu -- python /work/example.py` 运行。工作区在容器内只读挂载到 `/work`。完整的 CUDA Tensor 与 kernel 调用示例见 [probe.py](probe.py)。
 
+### 小型 PyTorch 推理模型桥接
+
+```sh
+python3 run.py gpu -- python /work/model_probe.py
+```
+
+这会运行原样的 `nn.Linear` 残差 MLP，并逐项比较 CPU 参考输出。2026 年 12 月 28 日，RTX 4080 实卡上的 ReLU、GELU、GELU-tanh 和 SiLU MLP 前向与 CPU 逐项对照通过。当前自定义 ATen 路径支持 **inference mode、FP32、sm_89**、二维矩阵乘、`nn.Linear`、矩阵加乘、张量加、ReLU、GELU 和 SiLU。矩阵在 RTX 4080 上分块计算，覆盖不连续矩阵输入、形状边界、bias broadcasting 和空归约的 CPU 对照检查。示例定义见 [model_probe.py](model_probe.py)，PyTorch 分派适配在 [model_bridge.py](model_bridge.py)，原生 CUDA kernel 在 [model_kernels.cu](model_kernels.cu)。
+
+在自己的推理程序中，将模型和输入放到 CUDA 设备，在 `torch.inference_mode()` 与 `inference_bridge()` 中调用现有 `nn.Module` 前向。
+
+```python
+import torch
+from model_bridge import inference_bridge
+
+model = model.to("cuda").eval()
+inputs = inputs.to("cuda")
+with torch.inference_mode(), inference_bridge():
+    outputs = model(inputs)
+```
+
+该适配逐算子执行，没有 cuBLAS、CUDA 融合图或 autotuning 支持。只适用于显式覆盖的推理算子组合。运行中出现未覆盖的 CUDA 运算时，PyTorch 会进入自身 CUDA 路径并报错。卷积、attention、embedding、layer norm、reduction、FP16/BF16、训练和反向传播尚未支持。
+
+## 显卡状态
+
+```sh
+python3 run.py smi
+python3 run.py smi --watch -n 1
+```
+
+空闲时由 macuda 直接读取 TinyGPU。推理进程已持有显卡时，命令只读取最近发布的传感器快照，不会连接占用 TinyGPU 单客户端的通道。
+
 ## 工作原理和兼容范围
 
 Linux ARM64 容器内的 CUDA Runtime 适配层调用本仓库的 `libcuda.so.1`。请求经 Unix socket 转发给 macOS 上的 `macuda-driverd`，由 macuda 的 `libtinynv` 通过 TinyGPU 驱动显卡。示例使用 NVRTC 生成原生 cubin，通过 CUDA Driver API 启动 kernel。
 
-PyTorch 自带的预编译 CUDA 算子（如 `x + x`）目前返回 `operation not supported`。cuBLAS、cuDNN、NCCL 和 `torch.compile` 尚未适配验证。当前支持范围是实测的单卡数据传输和自定义 kernel，普通 CUDA 模型仍无法直接运行。
+默认 PyTorch CUDA dispatch 仍不能直接运行模型。`inference_bridge()` 只覆盖上面列出的 FP32 前向算子，将它们映射到项目自己的 NVRTC CUDA kernels。未知 CUDA 算子不会获得兜底实现，避免静默走到未适配的 cuBLAS 等路径。cuDNN、NCCL、`torch.compile`、卷积、attention、layer norm、embedding 和训练均未实现。已验证的模型形态是包含 Linear、逐元素激活和 residual add 的小型前馈网络。
 
-本项目采用 [MIT License](LICENSE)，GPU 驱动来自 [macuda](https://github.com/Davinchy/macuda)，硬件访问由 [TinyGPU](https://github.com/tinygrad/tinygpu_releases) 提供。依赖按各自的许可证发布。
+`remote-driver/` 沿用固定 macuda 提交中相同文件的 MIT 许可证，随附 [LICENSE-MACUDA](LICENSE-MACUDA)。其余本项目自有代码采用 [MIT + NO CLAUDE License（MITNC-1.0）](LICENSE)。许可证模板来自 [The Shop 的 MITNC 项目](https://github.com/the-shop/mitnc/tree/main/versions/MITNC-1.0)，版权持有人已替换为 DannielYu219。上游组件和依赖清单见 [NOTICE](NOTICE.md)。

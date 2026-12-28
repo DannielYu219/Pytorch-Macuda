@@ -132,6 +132,9 @@ def main():
     installer.add_argument("--wheelhouse", type=Path, help="install only from this directory of Linux ARM64 wheels")
     subparsers.add_parser("driver", help="check the CUDA Driver and Runtime APIs with the macuda null device")
     subparsers.add_parser("gpu-driver", help="test allocation and transfer on the RTX 4080 without PyTorch")
+    smi_parser = subparsers.add_parser("smi", help="show live or freshly published RTX 4080 telemetry")
+    smi_parser.add_argument("-w", "--watch", action="store_true")
+    smi_parser.add_argument("-n", "--interval", type=float, default=1.0, metavar="SECONDS")
     for mode, help_text in (
         ("offline", "verify the CUDA PyTorch installation against the macuda null device"),
         ("gpu", "run a CUDA PyTorch command on the RTX 4080"),
@@ -145,6 +148,10 @@ def main():
     if args.mode == "install":
         install(args.wheelhouse)
         return 0
+    if args.mode == "smi":
+        import smi
+
+        return smi.main(args.watch, args.interval)
     compile_bridge(macuda)
     if args.mode == "driver":
         return run_guest(["python", "/work/probe.py", "driver"], with_torch=False)

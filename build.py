@@ -75,6 +75,9 @@ def compile_bridge(macuda):
     subprocess.run(["xcrun", "clang", *common, "-I", shim / "include",
                     ROOT / "remote-driver" / "server.c", driver / "build" / "libtinynv.a",
                     "-lc++", "-o", BUILD / "macuda-driverd"], check=True)
+    subprocess.run(["xcrun", "clang", *common, "-I", shim / "include", "-I", driver / "src",
+                    driver / "tools" / "tinynv_smi.c", driver / "build" / "libtinynv.a",
+                    "-lc++", "-o", BUILD / "tinynv-smi"], check=True)
     guest_compiler = ["zig", "cc", "-target", "aarch64-linux-gnu", *common,
                       "-fPIC", "-shared", "-I", include]
     subprocess.run([*guest_compiler, "-Wl,-soname,libcuda.so.1", ROOT / "remote-driver" / "libcuda.c",

@@ -1,10 +1,7 @@
 import argparse
-from contextlib import contextmanager
 import ctypes
-import os
-from pathlib import Path
-import subprocess
-import sys
+
+from cuda_kernels import load_kernels
 
 
 KERNEL = b"""
@@ -40,11 +37,8 @@ def driver_probe():
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument("mode", choices=("driver", "offline", "gpu-driver", "gpu", "compile"))
+    parser.add_argument("mode", choices=("driver", "offline", "gpu-driver", "gpu"))
     args = parser.parse_args()
-    if args.mode == "compile":
-        sys.stdout.buffer.write(compile_kernel())
-        return
     cuda, name = driver_probe()
     expected_gpu = args.mode in ("gpu", "gpu-driver")
     if name.startswith("tinynv-null") == expected_gpu:
@@ -70,7 +64,8 @@ def main():
     if not expected_gpu:
         assert torch.cuda.device_count() == 0
         print("PyTorch correctly reports no CUDA compute device", flush=True)
-        with load_add_kernel(cuda):
+        with load_kernels(KERNEL, cuda) as module:
+            module.function("add")
             print("Offline NVRTC compilation and cuModuleLoadData passed", flush=True)
         return
     torch.cuda.init()
@@ -82,57 +77,14 @@ def main():
     print("CUDA tensor allocation and CPU → GPU → CPU copy passed", flush=True)
 
     output = torch.empty_like(tensor)
-    with load_add_kernel(cuda) as function:
-        stream = ctypes.c_void_p(torch.cuda.current_stream().cuda_stream)
-        values = (ctypes.c_uint64(tensor.data_ptr()), ctypes.c_uint64(tensor.data_ptr()),
-                  ctypes.c_uint64(output.data_ptr()), ctypes.c_int(tensor.numel()))
-        arguments = (ctypes.c_void_p * len(values))(*(ctypes.addressof(value) for value in values))
-        check(cuda.cuLaunchKernel(function, 4, 1, 1, 256, 1, 1, 0, stream, arguments, None))
+    with load_kernels(KERNEL, cuda) as module:
+        module.launch("add", (4, 1, 1), (256, 1, 1), torch.cuda.current_stream().cuda_stream,
+                      ctypes.c_uint64(tensor.data_ptr()), ctypes.c_uint64(tensor.data_ptr()),
+                      ctypes.c_uint64(output.data_ptr()), ctypes.c_int(tensor.numel()))
         torch.cuda.synchronize()
     assert output.device.type == "cuda"
     torch.testing.assert_close(output.cpu(), source + source, rtol=0, atol=0)
     print("NVRTC vector addition over PyTorch CUDA tensors passed", flush=True)
-
-
-def compile_kernel():
-    nvrtc = ctypes.CDLL("libnvrtc.so.13")
-    program = ctypes.c_void_p()
-    check(nvrtc.nvrtcCreateProgram(ctypes.byref(program), KERNEL, b"add.cu", 0, None, None))
-    try:
-        options = (ctypes.c_char_p * 1)(b"--gpu-architecture=sm_89")
-        status = nvrtc.nvrtcCompileProgram(program, len(options), options)
-        if status:
-            log_size = ctypes.c_size_t()
-            check(nvrtc.nvrtcGetProgramLogSize(program, ctypes.byref(log_size)))
-            log = ctypes.create_string_buffer(log_size.value)
-            check(nvrtc.nvrtcGetProgramLog(program, log))
-            raise RuntimeError(f"NVRTC compilation error {status}: {log.value.decode()}")
-        size = ctypes.c_size_t()
-        check(nvrtc.nvrtcGetCUBINSize(program, ctypes.byref(size)))
-        cubin = ctypes.create_string_buffer(size.value)
-        check(nvrtc.nvrtcGetCUBIN(program, cubin))
-        return cubin.raw
-    finally:
-        check(nvrtc.nvrtcDestroyProgram(ctypes.byref(program)))
-
-
-@contextmanager
-def load_add_kernel(cuda):
-    env = os.environ.copy()
-    env.pop("LD_PRELOAD", None)
-    env.pop("MACUDA_RPC_UNIX", None)
-    cuda_directory = Path(sys.prefix) / "lib/python3.12/site-packages/nvidia/cu13/lib"
-    env["LD_LIBRARY_PATH"] = str(cuda_directory)
-    image = subprocess.check_output([sys.executable, __file__, "compile"], env=env)
-    module = ctypes.c_void_p()
-    cubin = ctypes.create_string_buffer(image)
-    check(cuda.cuModuleLoadData(ctypes.byref(module), cubin))
-    try:
-        function = ctypes.c_void_p()
-        check(cuda.cuModuleGetFunction(ctypes.byref(function), module, b"add"))
-        yield function
-    finally:
-        check(cuda.cuModuleUnload(module))
 
 
 def driver_roundtrip(cuda, *, hardware):
