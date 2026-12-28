@@ -5,9 +5,13 @@ import argparse
 import fcntl
 import os
 from pathlib import Path
+import sys
 import subprocess
 import tempfile
 import time
+
+ROOT = Path(__file__).resolve().parent
+sys.path.insert(0, str(ROOT))
 
 from build import BUILD, MACUDA
 
@@ -15,8 +19,13 @@ from build import BUILD, MACUDA
 TINYGPU = Path("/Applications/TinyGPU.app/Contents/MacOS/TinyGPU")
 
 
-def main(watch=False, interval=1.0):
+def main(watch=None, interval=None):
     parser = argparse.ArgumentParser(description="Read RTX 4080 sensors through TinyGPU and macuda.")
+    parser.add_argument("-w", "--watch", action="store_true")
+    parser.add_argument("-n", type=float, default=1.0, metavar="SECONDS")
+    if watch is None and interval is None:
+        args = parser.parse_args()
+        watch, interval = args.watch, args.n
     if interval <= 0:
         parser.error("-n must be greater than zero")
 
