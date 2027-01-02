@@ -42,3 +42,11 @@
 - 解压包实卡测试通过标准 CUDA C++ 启动、显存、流与事件、上下文、符号查询、29 项 Torch 对照和单头 Transformer Block 前向。混合测试只量化 MLP 下投影。CPU PyTorch 作为基准，优先排查加载、运行和接口错误。
 - RTX 4080 8192³，输入输出驻留 GPU。原生 cuBLAS INT8→INT32 短测 392.88 TOPS，连续 3200 次平均 357.07 TOPS（91.58%）。Torch INT8 320 次平均 363.15 TOPS（93.14%）。BF16 cuBLAS 及 Torch 各 80 次平均 163.32、155.81 TFLOPS。复测用 `native/verify.sh`。
 - 后续优先用当前工程新编译的程序验证 llama.cpp 和 Ninfer 全流程。尚未覆盖完整 CUDA ABI、cuBLASLt、PTX JIT 和多流并发。不要把上述 8192³ 结果推广到任意尺寸、算子或整模型。
+
+
+## Ninfer 实卡验证
+
+- Tinytorch 基线提交 `3ab5e23` 已推送到上游的 `tinytorch-native` 分支。Ninfer 本地可执行文件在 `TinytorchBackend/native/build/ninfer-serve`。链接器绑定该目录下的 `libcuda.dylib`，其内置驱动仍是 `runtime/bin/libtinynv.a`。原 Ninfer 应用归档仅用于复用 GPU 算子，重编了 MoE 接口有改动的编译单元。服务其余部分从本机 Ninfer 源码编译。链接器映射和库校验在 `native/build`。
+- 使用 Muse-Glimmer-ba147271eab6.ninfer，4096 上下文、BF16 KV、DFlash2 七草稿，关闭 CUDA Graph 和前缀复用，开启计算队列下载。三次请求完成。169 输入 token 和 128 输出 token 时 decode 为 40.95 t/s，1624 输入 token 和 128 输出 token 时 prefill 为 2096.33 t/s、decode 为 84.10 t/s。这组输入的草稿接收率不同，不能和用户给的 120 t/s decode、2200 t/s prefill 基线作同题 A/B。复测原始结果见 `native/build/ninfer-muse-final`。
+- `sk4v4` 配合 DFlash2 的 128 token 请求在第 93 个生成 token 后报非有限 logits。关闭 DFlash2 时，该 KV 格式跑完两组 128 token 请求。保留 BF16 KV 作为当前 smoke 配置。`TINYNV_KEEPALIVE=1` 试跑触发 GPU 错误，保持默认。
+- Ninfer 启动校准依赖 CUDA event 计时。Tinytorch 新增 sm_89 硬件时间戳和显存内非零填充，均通过实卡回归。对于 CUDA Graph、VMM、cuBLASLt 等暂未覆盖的可选接口，这份 Ninfer 本地链接返回不支持。全量自动校准仍触发 GPU MMU fault，见 `native/build/ninfer-muse-auto-fill/server.log`。使用 `--device-profile off` 运行已通过的推理配置。可用 `native/tests/ninfer_smoke.py` 重现测试。

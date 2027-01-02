@@ -41,7 +41,7 @@ with torch.inference_mode(), tinytorch.inference_bridge():
 
 面向 macOS arm64 程序。使用标准 CUDA 13 头文件，链接 `-L/path/to/lib -lcuda -lcudart -lcublas`，配置 `@rpath` 指向该目录并用 `./tinycuda ./your_program` 启动。三个库名指向同一份 Mach-O 动态库，共享指针、单设备上下文和队列。示例源码在 `native/tests/`。可用 `nm -gUj lib/libcuda.dylib` 查看已导出符号。
 
-支持常用设备查询、显存分配和传输、流与事件、加载本地 cubin、标准 kernel launch 以及部分 cuBLAS。原生 `cublasGemmEx` 的 INT8→INT32 和 BF16→BF16 优化路径适用于列主序 TN、紧密布局、alpha=1、beta=0、16 字节对齐的输入输出。其他浮点组合由本目录预编译的 tinycublas 处理。仅支持单设备，流共享底层队列，无独立上下文隔离。事件计时、完整 CUDA Graph、cuBLASLt、PTX JIT、VMM、cuDNN 和 NCCL 未覆盖。无法直接加载 Linux ELF 主程序。llama.cpp 和 Ninfer 尚未做整程序验证。
+支持常用设备查询、显存分配和传输、流与事件、加载本地 cubin、标准 kernel launch 以及部分 cuBLAS。原生 `cublasGemmEx` 的 INT8→INT32 和 BF16→BF16 优化路径适用于列主序 TN、紧密布局、alpha=1、beta=0、16 字节对齐的输入输出。其他浮点组合由本目录预编译的 tinycublas 处理。仅支持单设备，流共享底层队列，无独立上下文隔离。CUDA event 计时使用同一设备的硬件时间戳。完整 CUDA Graph、cuBLASLt、PTX JIT、VMM、cuDNN 和 NCCL 未覆盖。无法直接加载 Linux ELF 主程序。Ninfer 已用本地模型完成端到端生成。测试配置和限制见项目根目录的交接记录。llama.cpp 待验证。
 
 ## 从项目源目录构建
 

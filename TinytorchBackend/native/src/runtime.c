@@ -1,5 +1,7 @@
 #include "native.h"
+#include "memory_fill.h"
 #include <pthread.h>
+#include <stdatomic.h>
 
 extern cudaError_t base_cudaGetDeviceProperties_v2(struct cudaDeviceProp *, int);
 extern cudaError_t base_cudaDeviceGetAttribute(int *, enum cudaDeviceAttr, int);
@@ -30,6 +32,32 @@ cudaError_t cudaSetDevice(int d) {
         return result(cudaErrorInvalidDevice);
     return available() ? base_cudaSetDevice(d) : result(cudaErrorNoDevice);
 }
+static atomic_uint device_flags;
+
+cudaError_t cudaSetDeviceFlags(unsigned flags) {
+    const unsigned schedule = flags & cudaDeviceScheduleMask;
+    const unsigned supported = cudaDeviceScheduleMask | cudaDeviceLmemResizeToMax;
+    if (schedule != cudaDeviceScheduleAuto && schedule != cudaDeviceScheduleSpin &&
+        schedule != cudaDeviceScheduleYield && schedule != cudaDeviceScheduleBlockingSync)
+        return result(cudaErrorInvalidValue);
+    if (flags & ~supported)
+        return result((flags & ~supported) == cudaDeviceMapHost ? cudaErrorNotSupported
+                                                                : cudaErrorInvalidValue);
+    if (!available())
+        return result(cudaErrorNoDevice);
+    atomic_store(&device_flags, flags);
+    return cudaSuccess;
+}
+
+cudaError_t cudaGetDeviceFlags(unsigned *flags) {
+    if (!flags)
+        return result(cudaErrorInvalidValue);
+    if (!available())
+        return result(cudaErrorNoDevice);
+    *flags = atomic_load(&device_flags);
+    return cudaSuccess;
+}
+
 cudaError_t cudaRuntimeGetVersion(int *v) {
     if (!v)
         return result(cudaErrorInvalidValue);
@@ -251,24 +279,17 @@ cudaError_t cudaEventCreate(cudaEvent_t *e) {
     return e && available() ? cudaEventCreateWithFlags(e, 0)
                             : result(e ? cudaErrorNoDevice : cudaErrorInvalidValue);
 }
-cudaError_t cudaEventDestroy(cudaEvent_t e) {
-    return result(tinynv_event_destroy((tinynv_event_t)e) ? cudaErrorInvalidResourceHandle : cudaSuccess);
-}
+
 cudaError_t cudaEventQuery(cudaEvent_t e) {
     int done;
     if (tinynv_event_query((tinynv_event_t)e, &done))
         return result(cudaErrorInvalidResourceHandle);
     return done ? cudaSuccess : cudaErrorNotReady;
 }
-cudaError_t cudaEventElapsedTime(float *ms, cudaEvent_t start, cudaEvent_t end) {
-    (void)ms;
-    (void)start;
-    (void)end;
-    return result(cudaErrorNotSupported);
-}
+
 cudaError_t cudaStreamQuery(cudaStream_t s) {
     cudaEvent_t e = NULL;
-    cudaError_t err = cudaEventCreate(&e);
+    cudaError_t err = cudaEventCreateWithFlags(&e, cudaEventDisableTiming);
     if (!err)
         err = cudaEventRecord(e, s);
     if (!err)
@@ -332,7 +353,6 @@ cudaError_t cudaStreamSynchronize(cudaStream_t stream) {
 }
 
 extern __typeof__(cudaStreamCreateWithFlags) base_cudaStreamCreateWithFlags;
-extern __typeof__(cudaEventCreateWithFlags) base_cudaEventCreateWithFlags;
 extern __typeof__(cudaMemset) base_cudaMemset;
 extern __typeof__(cudaMemsetAsync) base_cudaMemsetAsync;
 
@@ -342,22 +362,66 @@ cudaError_t cudaStreamCreateWithFlags(cudaStream_t *s, unsigned flags) {
         return result(cudaErrorInvalidValue);
     return available() ? base_cudaStreamCreateWithFlags(s, flags) : result(cudaErrorNoDevice);
 }
-cudaError_t cudaEventCreateWithFlags(cudaEvent_t *e, unsigned flags) {
-    if (!e || (flags & ~(cudaEventBlockingSync | cudaEventDisableTiming)))
-        return result(cudaErrorInvalidValue);
-    return available() ? base_cudaEventCreateWithFlags(e, flags) : result(cudaErrorNoDevice);
+
+static pthread_once_t fill_once = PTHREAD_ONCE_INIT;
+static CUfunction fill_kernel;
+
+static void load_fill_kernel(void) {
+    CUmodule module;
+    if (cuModuleLoadData(&module, memory_fill_image) != CUDA_SUCCESS)
+        return;
+    if (cuModuleGetFunction(&fill_kernel, module, "fill_bytes") != CUDA_SUCCESS)
+        cuModuleUnload(module);
 }
+
+static cudaError_t fill_async(void *ptr, int value, size_t bytes, cudaStream_t stream) {
+    if ((unsigned char)value && bytes >= (64 << 10) && !tinycudart_capturing_nv(stream_of(stream))) {
+        pthread_once(&fill_once, load_fill_kernel);
+        if (fill_kernel) {
+            unsigned pattern = (unsigned char)value;
+            size_t blocks = bytes / (16 * 256) + 1;
+            unsigned grid = blocks > 608 ? 608 : (unsigned)blocks;
+            void *params[] = {&ptr, &pattern, &bytes};
+            const CUresult status =
+                cuLaunchKernel(fill_kernel, grid, 1, 1, 256, 1, 1, 0, stream, params, NULL);
+            return status ? result(cudaErrorLaunchFailure) : cudaSuccess;
+        }
+    }
+    return base_cudaMemsetAsync(ptr, value, bytes, stream);
+}
+
 cudaError_t cudaMemset(void *p, int v, size_t n) {
     if (!n)
         return cudaSuccess;
     if (locate(p, n, NULL) != 1)
         return result(cudaErrorInvalidValue);
-    return base_cudaMemset(p, v, n);
+    if (!(unsigned char)v || n < (64 << 10))
+        return base_cudaMemset(p, v, n);
+    cudaError_t status = fill_async(p, v, n, NULL);
+    return status ? status : cudaStreamSynchronize(NULL);
 }
 cudaError_t cudaMemsetAsync(void *p, int v, size_t n, cudaStream_t s) {
     if (!n)
         return cudaSuccess;
     if (locate(p, n, NULL) != 1)
         return result(cudaErrorInvalidValue);
-    return base_cudaMemsetAsync(p, v, n, s);
+    return fill_async(p, v, n, s);
+}
+
+cudaError_t cudaMemset2DAsync(void *ptr, size_t pitch, int value, size_t width, size_t height,
+                              cudaStream_t stream) {
+    if (width > pitch)
+        return result(cudaErrorInvalidValue);
+    if (!width || !height)
+        return cudaSuccess;
+    if (height - 1 > (SIZE_MAX - width) / pitch || locate(ptr, (height - 1) * pitch + width, NULL) != 1)
+        return result(cudaErrorInvalidValue);
+    if (pitch == width)
+        return cudaMemsetAsync(ptr, value, width * height, stream);
+    for (size_t row = 0; row < height; ++row) {
+        const cudaError_t status = base_cudaMemsetAsync((char *)ptr + row * pitch, value, width, stream);
+        if (status)
+            return status;
+    }
+    return cudaSuccess;
 }

@@ -78,6 +78,7 @@ def build():
         [
             "cudaStreamCreateWithFlags",
             "cudaEventCreateWithFlags",
+            "cudaEventRecord",
             "cudaDeviceSynchronize",
             "cudaMemset",
             "cudaMemsetAsync",
@@ -90,6 +91,7 @@ def build():
             "cudaGetDeviceProperties",
             "cudaGetDeviceProperties_v2",
             "cudaSetDevice",
+            "cudaSetDeviceFlags",
             "cudaStreamSynchronize",
             "cudaDeviceGetAttribute",
             "cudaEventDestroy",
@@ -120,6 +122,13 @@ def build():
         + f"enum {{bf_threads={bf['threads']},bf_shared={bf['shared']},"
         + f"bf_m={bf['consts']['BM']},bf_n={bf['consts']['BN']}}};\n"
     )
+    for name in ("event_timestamp", "memory_fill"):
+        data = (KERNELS / f"{name}.sm_89.cubin").read_bytes()
+        (OUT / f"{name}.h").write_text(
+            f"static const unsigned char {name}_image[] __attribute__((aligned(16)))={{"
+            + ",".join(map(str, data))
+            + "};\n"
+        )
     run(
         "xcrun",
         "clang",
