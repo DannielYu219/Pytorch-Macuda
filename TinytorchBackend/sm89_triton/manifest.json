@@ -1,0 +1,343 @@
+{
+  "mm_128_128": {
+    "cubin": "cubin/mm_128_128.sm_89.cubin",
+    "symbol": "bf16_mm",
+    "threads": 128,
+    "shared": 32768,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "i32",
+      "i32"
+    ],
+    "consts": {
+      "BM": 128,
+      "BN": 128,
+      "BK": 32
+    }
+  },
+  "mm_64_128": {
+    "cubin": "cubin/mm_64_128.sm_89.cubin",
+    "symbol": "bf16_mm",
+    "threads": 128,
+    "shared": 24576,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "i32",
+      "i32"
+    ],
+    "consts": {
+      "BM": 64,
+      "BN": 128,
+      "BK": 32
+    }
+  },
+  "mm_128_256": {
+    "cubin": "cubin/mm_128_256.sm_89.cubin",
+    "symbol": "bf16_mm",
+    "threads": 256,
+    "shared": 65536,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "i32",
+      "i32"
+    ],
+    "consts": {
+      "BM": 128,
+      "BN": 256,
+      "BK": 32
+    }
+  },
+  "rms_1024": {
+    "cubin": "cubin/rms_1024.sm_89.cubin",
+    "symbol": "rmsnorm",
+    "threads": 128,
+    "shared": 2048,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "fp32"
+    ],
+    "consts": {
+      "BLOCK": 1024
+    }
+  },
+  "rms_4096": {
+    "cubin": "cubin/rms_4096.sm_89.cubin",
+    "symbol": "rmsnorm",
+    "threads": 128,
+    "shared": 4096,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "fp32"
+    ],
+    "consts": {
+      "BLOCK": 4096
+    }
+  },
+  "rms_8192": {
+    "cubin": "cubin/rms_8192.sm_89.cubin",
+    "symbol": "rmsnorm",
+    "threads": 128,
+    "shared": 4096,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "fp32"
+    ],
+    "consts": {
+      "BLOCK": 8192
+    }
+  },
+  "add": {
+    "cubin": "cubin/add.sm_89.cubin",
+    "symbol": "pointwise",
+    "threads": 128,
+    "shared": 0,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32"
+    ],
+    "consts": {
+      "MODE": 0
+    }
+  },
+  "silu_mul": {
+    "cubin": "cubin/silu_mul.sm_89.cubin",
+    "symbol": "pointwise",
+    "threads": 128,
+    "shared": 0,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32"
+    ],
+    "consts": {
+      "MODE": 1
+    }
+  },
+  "silu": {
+    "cubin": "cubin/silu.sm_89.cubin",
+    "symbol": "pointwise",
+    "threads": 128,
+    "shared": 0,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32"
+    ],
+    "consts": {
+      "MODE": 2
+    }
+  },
+  "mul": {
+    "cubin": "cubin/mul.sm_89.cubin",
+    "symbol": "pointwise",
+    "threads": 128,
+    "shared": 0,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32"
+    ],
+    "consts": {
+      "MODE": 3
+    }
+  },
+  "transpose_bf16": {
+    "cubin": "cubin/transpose_bf16.sm_89.cubin",
+    "symbol": "transpose",
+    "threads": 128,
+    "shared": 2048,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "i32",
+      "i32"
+    ],
+    "consts": {}
+  },
+  "transpose_i8": {
+    "cubin": "cubin/transpose_i8.sm_89.cubin",
+    "symbol": "transpose",
+    "threads": 128,
+    "shared": 1024,
+    "args": [
+      "*i8",
+      "*i8",
+      "i32",
+      "i32"
+    ],
+    "consts": {}
+  },
+  "bias": {
+    "cubin": "cubin/bias.sm_89.cubin",
+    "symbol": "bias_add",
+    "threads": 128,
+    "shared": 0,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "i32"
+    ],
+    "consts": {}
+  },
+  "quant_i8": {
+    "cubin": "cubin/quant_i8.sm_89.cubin",
+    "symbol": "quantize",
+    "threads": 128,
+    "shared": 16,
+    "args": [
+      "*bf16",
+      "*i8",
+      "*fp32",
+      "i32"
+    ],
+    "consts": {
+      "FP8": false,
+      "BLOCK": 8192
+    }
+  },
+  "quant_fp8e4nv": {
+    "cubin": "cubin/quant_fp8e4nv.sm_89.cubin",
+    "symbol": "quantize",
+    "threads": 128,
+    "shared": 16,
+    "args": [
+      "*bf16",
+      "*fp8e4nv",
+      "*fp32",
+      "i32"
+    ],
+    "consts": {
+      "FP8": true,
+      "BLOCK": 8192
+    }
+  },
+  "rope_64": {
+    "cubin": "cubin/rope_64.sm_89.cubin",
+    "symbol": "rope",
+    "threads": 32,
+    "shared": 0,
+    "args": [
+      "*bf16",
+      "*fp32",
+      "*fp32",
+      "*bf16",
+      "i32"
+    ],
+    "consts": {
+      "D": 64
+    }
+  },
+  "fa2_64_0": {
+    "cubin": "cubin/fa2_64_0.sm_89.cubin",
+    "symbol": "attention",
+    "threads": 128,
+    "shared": 16384,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "fp32"
+    ],
+    "consts": {
+      "D": 64,
+      "CAUSAL": false
+    }
+  },
+  "fa2_64_1": {
+    "cubin": "cubin/fa2_64_1.sm_89.cubin",
+    "symbol": "attention",
+    "threads": 128,
+    "shared": 16384,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "fp32"
+    ],
+    "consts": {
+      "D": 64,
+      "CAUSAL": true
+    }
+  },
+  "rope_128": {
+    "cubin": "cubin/rope_128.sm_89.cubin",
+    "symbol": "rope",
+    "threads": 32,
+    "shared": 0,
+    "args": [
+      "*bf16",
+      "*fp32",
+      "*fp32",
+      "*bf16",
+      "i32"
+    ],
+    "consts": {
+      "D": 128
+    }
+  },
+  "fa2_128_0": {
+    "cubin": "cubin/fa2_128_0.sm_89.cubin",
+    "symbol": "attention",
+    "threads": 128,
+    "shared": 36864,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "fp32"
+    ],
+    "consts": {
+      "D": 128,
+      "CAUSAL": false
+    }
+  },
+  "fa2_128_1": {
+    "cubin": "cubin/fa2_128_1.sm_89.cubin",
+    "symbol": "attention",
+    "threads": 128,
+    "shared": 36864,
+    "args": [
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "*bf16",
+      "i32",
+      "fp32"
+    ],
+    "consts": {
+      "D": 128,
+      "CAUSAL": true
+    }
+  }
+}

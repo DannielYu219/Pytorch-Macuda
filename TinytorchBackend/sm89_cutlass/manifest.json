@@ -1,0 +1,245 @@
+{
+  "arch": "sm_89",
+  "built_with": {
+    "cuda": "13.0.88",
+    "cutlass_commit": "c01754ffdfe8dfb16b5e26b73ffea8028f687a55",
+    "cutlass_note": "commit c01754f: Fix SM103 FMHA forward row max under causal and residual masks (#4058); only include/ was sparse-checked out"
+  },
+  "layout": {
+    "A": "row-major [M, K], int8 or float8_e4m3fn",
+    "B": "row-major [N, K] (equivalent to column-major K x N)",
+    "C": "row-major [M, N], int32 or bfloat16",
+    "operation": "C = A @ B.T, alpha=1, beta=0; no bias, no per-channel scale"
+  },
+  "kernels": {
+    "int8_int32": {
+      "cubin": "cubin/gemm_int8_int32.sm_89.cubin",
+      "symbol": "cutlass_int8_gemm",
+      "input": "int8 x int8",
+      "accumulator": "int32",
+      "output": "int32",
+      "tile_m": 128,
+      "tile_n": 128,
+      "tile_k": 64,
+      "warp_m": 64,
+      "warp_n": 64,
+      "warp_k": 64,
+      "stages": 4,
+      "threads": 128,
+      "shared_bytes": 65536,
+      "registers": 246,
+      "peak_measured": {
+        "shape": "8192x8192x8192",
+        "ms": 3.025,
+        "tops": 363.43
+      },
+      "sustained_measured": {
+        "shape": "8192x8192x8192",
+        "ms": 3.584,
+        "tops": 306.82
+      }
+    },
+    "int8_bf16": {
+      "cubin": "cubin/gemm_int8_bf16.sm_89.cubin",
+      "symbol": "cutlass_int8_bf16_gemm",
+      "input": "int8 x int8",
+      "accumulator": "int32",
+      "output": "bfloat16",
+      "tile_m": 128,
+      "tile_n": 128,
+      "tile_k": 64,
+      "warp_m": 64,
+      "warp_n": 64,
+      "warp_k": 64,
+      "stages": 4,
+      "threads": 128,
+      "shared_bytes": 65536,
+      "registers": 246,
+      "peak_measured": {
+        "shape": "8192x8192x8192",
+        "ms": 3.005,
+        "tops": 365.86
+      },
+      "sustained_measured": {
+        "shape": "8192x8192x8192",
+        "ms": 3.482,
+        "tops": 315.76
+      }
+    },
+    "fp8_bf16": {
+      "cubin": "cubin/gemm_fp8_bf16.sm_89.cubin",
+      "symbol": "cutlass_fp8_bf16_gemm",
+      "input": "float8_e4m3 x float8_e4m3",
+      "accumulator": "float32 (OpMultiplyAddFastAccum)",
+      "output": "bfloat16",
+      "tile_m": 128,
+      "tile_n": 256,
+      "tile_k": 64,
+      "warp_m": 64,
+      "warp_n": 64,
+      "warp_k": 64,
+      "stages": 3,
+      "threads": 256,
+      "shared_bytes": 73728,
+      "registers": 226,
+      "peak_measured": {
+        "shape": "8192x8192x8192",
+        "ms": 2.991,
+        "tops": 367.66
+      },
+      "sustained_measured": {
+        "shape": "8192x8192x8192",
+        "ms": 3.645,
+        "tops": 301.61
+      },
+      "accuracy_note": "fast accumulation disables CUTLASS's periodic FP32 staging; relative error against FP32 reference was 3.6e-3 at K=256 and 5.0e-3 at K=8192 for the sampled BF16 output"
+    },
+    "int8_bf16_scaled": {
+      "symbol": "cutlass_int8_bf16_scaled_gemm",
+      "input": "int8 x int8",
+      "accumulator": "int32",
+      "output": "bfloat16",
+      "epilogue": "fused per-token FP32 row_scale[M] x per-channel FP32 col_scale[N], plus optional BF16 bias[N]",
+      "args": [
+        "A",
+        "B",
+        "C",
+        "row_scale",
+        "col_scale",
+        "bias",
+        "M",
+        "N",
+        "K"
+      ],
+      "constraints": "A row-major [M,K]; B row-major [N,K] (KxN column-major); C row-major [M,N]; K % 16 == 0; N % 8 == 0; K % 64 == 0 and N % 128 == 0 were the shapes benchmarked",
+      "epilogue_note": "C[m,n] = bf16(float(bf16(acc[m,n])) * row_scale[m] * col_scale[n] + float(bias[n])); scales are applied after LinearCombination's BF16 conversion, so this is within BF16 rounding rather than mathematically single-rounded",
+      "small_m_max": 256,
+      "dispatch_note": "Measured at N=11008,K=4096: M=128/256 small wins ~2-6%; M=512 is a tie; M>=1024 large wins ~4-9%. Small variant uses warp 32x64x64 (128 threads); the 64x64x64 warp variant (64 threads) was ~20% slower and is not shipped.",
+      "variants": {
+        "large": {
+          "cubin": "cubin/int8_bf16_scaled_128x128.sm_89.cubin",
+          "tile_m": 128,
+          "tile_n": 128,
+          "tile_k": 64,
+          "warp_m": 64,
+          "warp_n": 64,
+          "warp_k": 64,
+          "stages": 4,
+          "threads": 128,
+          "shared_bytes": 65536,
+          "registers": 246
+        },
+        "small": {
+          "cubin": "cubin/int8_bf16_scaled_64x128.sm_89.cubin",
+          "tile_m": 64,
+          "tile_n": 128,
+          "tile_k": 64,
+          "warp_m": 32,
+          "warp_n": 64,
+          "warp_k": 64,
+          "stages": 4,
+          "threads": 128,
+          "shared_bytes": 49152,
+          "registers": 152
+        }
+      },
+      "measured_scaled_8192": {
+        "ms": 3.145,
+        "tops": 349.63,
+        "note": "recent run (7 timed after 3 warmups); card clock/thermal state varies, not a peak"
+      },
+      "accuracy_measured": "512x1024x1024 against float reference rounded to bf16: rel error <=4.9e-3 with bias, <=5.7e-3 without bias (max ~1 BF16 ULP; additional rounding from scaling after accumulator->BF16)"
+    },
+    "fp8_bf16_scaled": {
+      "symbol": "cutlass_fp8_bf16_scaled_gemm",
+      "input": "float8_e4m3 x float8_e4m3",
+      "accumulator": "float32 (OpMultiplyAddFastAccum)",
+      "output": "bfloat16",
+      "epilogue": "fused per-token FP32 row_scale[M] x per-channel FP32 col_scale[N], plus optional BF16 bias[N]",
+      "args": [
+        "A",
+        "B",
+        "C",
+        "row_scale",
+        "col_scale",
+        "bias",
+        "M",
+        "N",
+        "K"
+      ],
+      "constraints": "A row-major [M,K]; B row-major [N,K] (KxN column-major); C row-major [M,N]; K % 16 == 0; N % 8 == 0; K % 64 == 0 and N % 128 == 0 were the shapes benchmarked",
+      "epilogue_note": "C[m,n] = bf16(float(acc[m,n]) * row_scale[m] * col_scale[n] + float(bias[n])); uses OpMultiplyAddFastAccum (no periodic FP32 staging), lower accuracy than staged FP8",
+      "small_m_max": 256,
+      "dispatch_note": "Same measured M crossover as int8_bf16_scaled; small variant uses warp 32x64x64 (128 threads)",
+      "variants": {
+        "large": {
+          "cubin": "cubin/fp8_bf16_scaled_128x256.sm_89.cubin",
+          "tile_m": 128,
+          "tile_n": 256,
+          "tile_k": 64,
+          "warp_m": 64,
+          "warp_n": 64,
+          "warp_k": 64,
+          "stages": 3,
+          "threads": 256,
+          "shared_bytes": 73728,
+          "registers": 226
+        },
+        "small": {
+          "cubin": "cubin/fp8_bf16_scaled_64x128.sm_89.cubin",
+          "tile_m": 64,
+          "tile_n": 128,
+          "tile_k": 64,
+          "warp_m": 32,
+          "warp_n": 64,
+          "warp_k": 64,
+          "stages": 4,
+          "threads": 128,
+          "shared_bytes": 49152,
+          "registers": 150
+        }
+      },
+      "measured_scaled_8192": {
+        "ms": 3.302,
+        "tops": 333.03,
+        "note": "recent run (7 timed after 3 warmups); card clock/thermal state varies, not a peak"
+      },
+      "accuracy_measured": "512x1024x1024 against float reference rounded to bf16: rel error <=5.4e-3 with bias, <=7.4e-3 without bias (additional BF16 rounding + FP8 fast accumulation)"
+    }
+  },
+  "scaled_dispatch_measurements": {
+    "shape": "N=11008, K=4096; median of 7 launches after 3 warmups; TOPS",
+    "M": {
+      "128": {
+        "int8_large": 33.12,
+        "int8_small": 34.73,
+        "fp8_large": 35.25,
+        "fp8_small": 35.92
+      },
+      "256": {
+        "int8_large": 61.64,
+        "int8_small": 61.78,
+        "fp8_large": 60.11,
+        "fp8_small": 63.85
+      },
+      "512": {
+        "int8_large": 100.41,
+        "int8_small": 99.78,
+        "fp8_large": 100.33,
+        "fp8_small": 100.7
+      },
+      "1024": {
+        "int8_large": 154.2,
+        "int8_small": 147.58,
+        "fp8_large": 156.93,
+        "fp8_small": 146.78
+      },
+      "2048": {
+        "int8_large": 212.78,
+        "int8_small": 195.24,
+        "fp8_large": 179.8,
+        "fp8_small": 170.74
+      }
+    }
+  }
+}

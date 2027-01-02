@@ -1,2 +1,9 @@
 .build/
 __pycache__/
+
+# Tinytorch local builds and release bundles
+.DS_Store
+__pycache__/
+.ruff_cache/
+/TinytorchBackend/*.tar.gz
+/TinytorchBackend/runtime/torch_macuda/.build/

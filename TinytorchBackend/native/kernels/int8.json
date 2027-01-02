@@ -1,0 +1,10 @@
+{
+    "cubin": "int8_int32_128x256.sm_89.cubin",
+    "symbol": "cutlass_int8_gemm",
+    "source": "../../sm89_cutlass/src/gemm_int8_int32.cu",
+    "nvcc": "13.0.88",
+    "cutlass": "4.9.1",
+    "tile_m": 128, "tile_n": 256, "tile_k": 64,
+    "stages": 3, "output_vector": 4,
+    "threads": 256, "shared_bytes": 73728
+}
